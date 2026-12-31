@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Ceny Paliw PL — limity</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icons/icon-192.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --card: #131a29;
+      --border: #243049;
+      --text: #e6edf7;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --up: #f87171;
+      --down: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .meta { color: var(--muted); font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .label { color: var(--muted); font-size: 0.85rem; }
+    .price { font-size: 1.9rem; font-weight: 700; margin: 6px 0 4px; }
+    .delta { font-size: 0.85rem; color: var(--muted); }
+    .delta.up { color: var(--up); }
+    .delta.down { color: var(--down); }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, select, input {
+      background: #0d1320;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.92rem;
+    }
+    button.active { border-color: var(--accent); color: var(--accent); }
+    svg.chart { width: 100%; height: 220px; display: block; }
+    .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .calc-out { margin-top: 10px; color: var(--accent); font-weight: 600; }
+    .links { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9rem; }
+    a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Ceny Paliw PL</h1>
+        <div class="meta" id="meta">Ładowanie danych...</div>
+      </div>
+      <div class="controls">
+        <button id="btnRefresh" type="button">Odśwież</button>
+      </div>
+    </header>
+
+    <section class="grid" id="cards"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <strong>Historia cen</strong>
+        <div class="controls" id="ranges">
+          <button data-days="7" type="button">7 dni</button>
+          <button data-days="30" type="button" class="active">30 dni</button>
+          <button data-days="0" type="button">Wszystko</button>
+        </div>
+      </div>
+      <svg class="chart" id="chart" viewBox="0 0 800 220" preserveAspectRatio="none"></svg>
+      <div class="meta" id="chartLegend">Pb95 (niebieski) · Pb98 (fiolet/róż) · ON (zielony)</div>
+    </section>
+
+    <section class="panel">
+      <strong>Kalkulator tankowania (lokalnie)</strong>
+      <div class="calc-grid" style="margin-top:10px">
+        <select id="calcFuel">
+          <option value="pb95">Pb95</option>
+          <option value="pb98">Pb98</option>
+          <option value="on">ON</option>
+          <option value="on_plus">ON+</option>
+        </select>
+        <input id="calcLiters" type="number" step="0.1" min="1" value="40" placeholder="Litry" />
+        <input id="calcBudget" type="number" step="1" min="1" value="250" placeholder="Budżet (zł)" />
+      </div>
+      <div class="calc-out" id="calcOut">—</div>
+    </section>
+
+    <div class="links">
+      <a href="data/ceny.json" target="_blank">data/ceny.json</a>
+      <a href="data/log.csv" target="_blank">data/log.csv</a>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "ceny_paliw_cache_v1";
+    const FUELS = [
+      { key: "pb95", name: "Pb95", color: "#38bdf8" },
+      { key: "pb98", name: "Pb98", color: "#e879f9" },
+      { key: "on", name: "ON", color: "#4ade80" },
+      { key: "on_plus", name: "ON+", color: "#facc15" }
+    ];
+
+    let state = null;
+    let rangeDays = 30;
+
+    function fmtPrice(v) {
+      return typeof v === "number" ? v.toFixed(2).replace(".", ",") + " zł" : "—";
+    }
+
+    function renderCards(data) {
+      const history = data.history || [];
+      const cur = data.current || history[history.length - 1] || {};
+      const prev = history.length >= 2 ? history[history.length - 2] : null;
+      const cardsEl = document.getElementById("cards");
+
+      cardsEl.innerHTML = FUELS.map((f) => {
+        const val = cur[f.key];
+        let deltaHtml = "Brak porównania";
+        let deltaClass = "";
+        if (typeof val === "number" && prev && typeof prev[f.key] === "number") {
+          const diff = +(val - prev[f.key]).toFixed(2);
+          if (diff > 0) {
+            deltaHtml = `▲ +${diff.toFixed(2).replace(".", ",")} zł vs poprz.`;
+            deltaClass = "up";
+          } else if (diff < 0) {
+            deltaHtml = `▼ ${diff.toFixed(2).replace(".", ",")} zł vs poprz.`;
+            deltaClass = "down";
+          } else {
+            deltaHtml = "Bez zmian vs poprz.";
+          }
+        }
+        return `
+          <div class="card">
+            <div class="label">${f.name}</div>
+            <div class="price">${fmtPrice(val)}</div>
+            <div class="delta ${deltaClass}">${deltaHtml}</div>
+          </div>
+        `;
+      }).join("");
+
+      const dt = data.updated_at ? new Date(data.updated_at).toLocaleString("pl-PL") : "—";
+      document.getElementById("meta").textContent =
+        `Data: ${cur.date || "—"} · Aktualizacja: ${dt} · Źródło: ${data.source || "—"}`;
+    }
+
+    function renderChart(data) {
+      const svg = document.getElementById("chart");
+      let rows = (data.history || []).slice();
+      if (rangeDays > 0) rows = rows.slice(-rangeDays);
+
+      if (rows.length < 1) {
+        svg.innerHTML = `<text x="400" y="115" fill="#94a3b8" text-anchor="middle">Brak historii</text>`;
+        return;
+      }
+
+      const vals = [];
+      rows.forEach((r) => FUELS.forEach((f) => { if (typeof r[f.key] === "number") vals.push(r[f.key]); }));
+      const minV = Math.min(...vals) - 0.05;
+      const maxV = Math.max(...vals) + 0.05;
+
+      const padL = 48, padR = 16, padT = 16, padB = 28;
+      const w = 800 - padL - padR;
+      const h = 220 - padT - padB;
+
+      const xPos = (i) => rows.length === 1 ? padL + w / 2 : padL + (i / (rows.length - 1)) * w;
+      const yPos = (v) => padT + (1 - (v - minV) / (maxV - minV || 1)) * h;
+
+      let parts = [
+        `<line x1="${padL}" y1="${padT + h}" x2="${800 - padR}" y2="${padT + h}" stroke="#243049" />`,
+        `<text x="8" y="${padT + 8}" fill="#94a3b8" font-size="11">${maxV.toFixed(2)}</text>`,
+        `<text x="8" y="${padT + h}" fill="#94a3b8" font-size="11">${minV.toFixed(2)}</text>`
+      ];
+
+      FUELS.forEach((f) => {
+        const pts = rows
+          .map((r, i) => (typeof r[f.key] === "number" ? `${xPos(i)},${yPos(r[f.key])}` : null))
+          .filter(Boolean);
+        if (pts.length > 0) {
+          parts.push(`<polyline fill="none" stroke="${f.color}" stroke-width="3" points="${pts.join(" ")}" />`);
+        }
+      });
+
+      parts.push(`<text x="${padL}" y="212" fill="#94a3b8" font-size="11">${rows[0].date}</text>`);
+      parts.push(`<text x="${800 - padR}" y="212" fill="#94a3b8" font-size="11" text-anchor="end">${rows[rows.length - 1].date}</text>`);
+      svg.innerHTML = parts.join("");
+    }
+
+    function renderCalc(data) {
+      const fuel = document.getElementById("calcFuel").value;
+      const liters = parseFloat(document.getElementById("calcLiters").value);
+      const budget = parseFloat(document.getElementById("calcBudget").value);
+      const cur = (data && data.current) || {};
+      const price = cur[fuel];
+      const out = document.getElementById("calcOut");
+
+      if (typeof price !== "number") {
+        out.textContent = "Brak ceny dla wybranego paliwa.";
+        return;
+      }
+      const cost = liters > 0 ? (liters * price).toFixed(2).replace(".", ",") + " zł" : "—";
+      const canBuy = budget > 0 ? (budget / price).toFixed(2).replace(".", ",") + " l" : "—";
+      out.textContent = `${liters || 0} l = ${cost}  |  za ${budget || 0} zł = ${canBuy}`;
+    }
+
+    async function loadData(force = false) {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (cached && !force) {
+        state = JSON.parse(cached);
+        renderCards(state);
+        renderChart(state);
+        renderCalc(state);
+      }
+      try {
+        const res = await fetch(`data/ceny.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        state = await res.json();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderCards(state);
+        renderChart(state);
+        renderCalc(state);
+      } catch (err) {
+        if (!state) {
+          document.getElementById("meta").textContent = "Błąd ładowania data/ceny.json: " + err.message;
+        }
+      }
+    }
+
+    document.getElementById("btnRefresh").addEventListener("click", () => loadData(true));
+    document.querySelectorAll("#ranges button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#ranges button").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        rangeDays = Number(b.dataset.days);
+        if (state) renderChart(state);
+      });
+    });
+    ["calcFuel", "calcLiters", "calcBudget"].forEach((id) =>
+      document.getElementById(id).addEventListener("input", () => state && renderCalc(state))
+    );
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+    loadData();
+  </script>
+</body>
+</html>
