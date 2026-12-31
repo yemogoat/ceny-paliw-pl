@@ -14,14 +14,22 @@ DATA_DIR = ROOT / "data"
 JSON_PATH = DATA_DIR / "ceny.json"
 CSV_PATH = DATA_DIR / "log.csv"
 
-DEFAULT_URLS = [
-    os.environ.get("PRICE_SOURCE_URL", "").strip(),
-    "https://www.gov.pl/",
+# Najpierw ewentualny URL z env/inputs, potem źródła zapasowe
+SOURCE_URLS = [
+    url
+    for url in [
+        os.environ.get("PRICE_SOURCE_URL", "").strip(),
+        "https://monitorpaliw.pl/",
+        "https://cenycpn.pl/",
+    ]
+    if url
 ]
 
 
-def parse_price(text: str) -> float | None:
-    match = re.search(r"(\d+[.,]\d{2})", text.replace("\xa0", " "))
+def parse_price(text: str | None) -> float | None:
+    if not text:
+        return None
+    match = re.search(r"(\d+[.,]\d{2})", str(text).replace("\xa0", " ").strip())
     if not match:
         return None
     val = float(match.group(1).replace(",", "."))
@@ -30,11 +38,35 @@ def parse_price(text: str) -> float | None:
     return None
 
 
+def parse_date_or_today(raw_date: str | None, now_warsaw: datetime) -> str:
+    candidate = (raw_date or "").strip()
+    if not candidate:
+        return now_warsaw.strftime("%Y-%m-%d")
+    datetime.strptime(candidate, "%Y-%m-%d")
+    return candidate
+
+
+def manual_prices_from_env() -> dict | None:
+    pb95 = parse_price(os.environ.get("MANUAL_PB95"))
+    pb98 = parse_price(os.environ.get("MANUAL_PB98"))
+    on = parse_price(os.environ.get("MANUAL_ON"))
+    on_plus_raw = (os.environ.get("MANUAL_ON_PLUS") or "").strip()
+    on_plus = parse_price(on_plus_raw) if on_plus_raw else None
+
+    if pb95 is not None and pb98 is not None and on is not None:
+        return {
+            "pb95": pb95,
+            "pb98": pb98,
+            "on": on,
+            "on_plus": on_plus,
+        }
+    return None
+
+
 def fetch_prices_from_html(html: str) -> dict | None:
     soup = BeautifulSoup(html, "html.parser")
     text = " ".join(soup.get_text(" ", strip=True).split())
 
-    # Szukamy wzorców typu "Pb95: 5,92", "ON 6,82", "ON+ 7,10" jeśli strona ma je wprost
     patterns = {
         "pb95": r"(?:pb\s*95|95)\D{0,15}(\d+[.,]\d{2})",
         "pb98": r"(?:pb\s*98|98)\D{0,15}(\d+[.,]\d{2})",
@@ -82,44 +114,50 @@ def main() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     state = load_existing_json()
     now_warsaw = datetime.now(ZoneInfo("Europe/Warsaw"))
-    today_str = now_warsaw.strftime("%Y-%m-%d")
+    target_date = parse_date_or_today(os.environ.get("MANUAL_DATE"), now_warsaw)
 
-    parsed = None
-    used_url = None
-
-    for url in DEFAULT_URLS:
-        if not url:
-            continue
-        try:
-            resp = requests.get(
-                url,
-                timeout=20,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; ceny-paliw-pl/1.0)"},
-            )
-            resp.raise_for_status()
-            candidate = fetch_prices_from_html(resp.text)
-            if candidate:
-                parsed = candidate
-                used_url = url
-                break
-        except Exception as exc:
-            print(f"[WARN] Nie udało się pobrać/sparsować {url}: {exc}")
+    manual = manual_prices_from_env()
+    if manual is not None:
+        parsed = manual
+        used_url = "manual_workflow_dispatch"
+    else:
+        parsed = None
+        used_url = None
+        seen_urls = set()
+        for url in SOURCE_URLS:
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            try:
+                resp = requests.get(
+                    url,
+                    timeout=20,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; ceny-paliw-pl/1.0)"},
+                )
+                resp.raise_for_status()
+                candidate = fetch_prices_from_html(resp.text)
+                if candidate:
+                    parsed = candidate
+                    used_url = url
+                    break
+            except Exception as exc:
+                print(f"[WARN] Nie udalo sie pobrac/sparsowac {url}: {exc}")
 
     if not parsed:
         raise RuntimeError(
-            "Nie udało się automatycznie odczytać kompletu cen (Pb95, Pb98, ON). "
-            "Ustaw zmienną PRICE_SOURCE_URL w Actions lub doprecyzuj selektor parsera."
+            "Nie udalo sie odczytac kompletu cen (Pb95, Pb98, ON). "
+            "Ustaw zmienna PRICE_SOURCE_URL albo podaj reczne ceny w workflow_dispatch."
         )
 
     entry = {
-        "date": today_str,
+        "date": target_date,
         "pb95": parsed["pb95"],
         "pb98": parsed["pb98"],
         "on": parsed["on"],
         "on_plus": parsed["on_plus"],
     }
 
-    history = [r for r in state.get("history", []) if r.get("date") != today_str]
+    history = [r for r in state.get("history", []) if r.get("date") != target_date]
     history.append(entry)
     history.sort(key=lambda r: r.get("date", ""))
 
@@ -130,7 +168,7 @@ def main() -> None:
 
     JSON_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     save_csv(history)
-    print(f"[OK] Zapisano dane za {today_str}: {entry}")
+    print(f"[OK] Zapisano dane za {target_date} ({used_url}): {entry}")
 
 
 if __name__ == "__main__":
