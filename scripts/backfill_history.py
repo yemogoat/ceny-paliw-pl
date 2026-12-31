@@ -12,32 +12,50 @@ DATA_DIR = ROOT / "data"
 JSON_PATH = DATA_DIR / "ceny.json"
 CSV_PATH = DATA_DIR / "log.csv"
 
-URLS = ["https://cenycpn.pl/", "https://monitorpaliw.pl/"]
+URLS = [
+    "https://monitorpaliw.pl/",
+    "https://cenycpn.pl/",
+]
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) "
+        "Gecko/20100101 Firefox/133.0"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7",
+}
 
 
-def parse_price(text: str) -> float | None:
-    m = re.search(r"(\d+[.,]\d{2})", text.replace("\xa0", " "))
+def parse_price(val) -> float | None:
+    if isinstance(val, (int, float)):
+        num = float(val)
+        return round(num, 2) if 3.0 <= num <= 12.0 else None
+    if not val:
+        return None
+    m = re.search(r"(\d+[.,]\d{2})", str(val).replace("\xa0", " "))
     if not m:
         return None
-    val = float(m.group(1).replace(",", "."))
-    return round(val, 2) if 3.0 <= val <= 12.0 else None
+    num = float(m.group(1).replace(",", "."))
+    return round(num, 2) if 3.0 <= num <= 12.0 else None
 
 
-def parse_date(text: str) -> str | None:
-    t = text.strip()
-    m_iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", t)
+def parse_date(val) -> str | None:
+    if not val:
+        return None
+    s = str(val).strip()
+    m_iso = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", s)
     if m_iso:
         return m_iso.group(0)
-    m_pl = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", t)
+    m_pl = re.search(r"\b(\d{2})\.(\d{2})\.(\d{4})\b", s)
     if m_pl:
         d, m, y = m_pl.groups()
         return f"{y}-{m}-{d}"
     return None
 
 
-def extract_rows_from_html(html: str) -> list[dict]:
-    soup = BeautifulSoup(html, "html.parser")
-    found = []
+def extract_from_tables(soup: BeautifulSoup) -> list[dict]:
+    rows = []
     for tr in soup.find_all("tr"):
         cells = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
         if len(cells) < 4:
@@ -45,13 +63,44 @@ def extract_rows_from_html(html: str) -> list[dict]:
         date = next((parse_date(c) for c in cells if parse_date(c)), None)
         prices = [parse_price(c) for c in cells if parse_price(c) is not None]
         if date and len(prices) >= 3:
-            found.append({
+            rows.append({
                 "date": date,
                 "pb95": prices[0],
                 "pb98": prices[1],
                 "on": prices[2],
                 "on_plus": prices[3] if len(prices) >= 4 else None,
             })
+    return rows
+
+
+def extract_from_json_blobs(html: str) -> list[dict]:
+    soup = BeautifulSoup(html, "html.parser")
+    candidates = [s.string or s.get_text() or "" for s in soup.find_all("script")]
+    candidates.append(html)
+
+    found = []
+    # Szukamy obiektów/krotek z datą i cenami paliw w osadzonych strukturach
+    pattern = re.compile(
+        r'"date"\s*:\s*"(\d{4}-\d{2}-\d{2})"[^}]{0,250}?'
+        r'"pb95"\s*:\s*([0-9.]+|null)[^}]{0,120}?'
+        r'"pb98"\s*:\s*([0-9.]+|null)[^}]{0,120}?'
+        r'"on"\s*:\s*([0-9.]+|null)',
+        re.IGNORECASE | re.DOTALL,
+    )
+    for blob in candidates:
+        if "pb95" not in blob.lower():
+            continue
+        for m in pattern.finditer(blob):
+            d, p95, p98, on = m.groups()
+            prices = [parse_price(p95), parse_price(p98), parse_price(on)]
+            if all(p is not None for p in prices):
+                found.append({
+                    "date": d,
+                    "pb95": prices[0],
+                    "pb98": prices[1],
+                    "on": prices[2],
+                    "on_plus": None,
+                })
     return found
 
 
@@ -68,27 +117,31 @@ def main() -> None:
 
     for url in URLS:
         try:
-            resp = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+            resp = requests.get(url, timeout=20, headers=HEADERS)
             resp.raise_for_status()
-            rows = extract_rows_from_html(resp.text)
+            soup = BeautifulSoup(resp.text, "html.parser")
+            rows = extract_from_tables(soup)
+            if not rows:
+                rows = extract_from_json_blobs(resp.text)
+
+            print(
+                f"[INFO] {url}: status={resp.status_code}, len={len(resp.text)}, "
+                f"tables={len(soup.find_all('table'))}, rows={len(rows)}"
+            )
             for row in rows:
                 if row["date"] not in by_date:
                     by_date[row["date"]] = row
                     added += 1
             if rows:
-                print(f"[INFO] {url}: znaleziono {len(rows)} wierszy tabeli")
                 break
         except Exception as exc:
             print(f"[WARN] {url}: {exc}")
 
     if added == 0:
-        print("[WARN] Nie znaleziono nowych wierszy historycznych w tabelach HTML.")
+        print("[WARN] Brak nowych wierszy historycznych — źródło prawdopodobnie ładuje je przez XHR/API lub inny selektor.")
         return
 
-    history = sorted(by_date.values(), key=lambda r: r["date"])
-    # Zachowaj ostatnie 35 dni, albo usuń to cięcie jeśli chcesz całą historię
-    history = history[-35:]
-
+    history = sorted(by_date.values(), key=lambda r: r["date"])[-35:]
     state["history"] = history
     state["current"] = history[-1]
     state["updated_at"] = datetime.now(timezone.utc).isoformat()
