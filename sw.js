@@ -1,4 +1,4 @@
-const CACHE_NAME = "ceny-paliw-v1";
+const CACHE_NAME = "ceny-paliw-v1.1";
 const STATIC_ASSETS = ["./", "./index.html", "./manifest.json", "./icons/icon-192.svg"];
 
 self.addEventListener("install", (event) => {
