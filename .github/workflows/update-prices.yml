@@ -2,11 +2,34 @@ name: Update fuel max prices
 
 on:
   schedule:
-    # 05:15 UTC = 06:15 CET (poranne odświeżenie po wejściu stawek)
     - cron: "15 5 * * *"
-    # 11:30 UTC = 12:30 CET (sprawdzenie nowych komunikatów w południe)
     - cron: "30 11 * * *"
   workflow_dispatch:
+    inputs:
+      date:
+        description: "Data obowiazywania (YYYY-MM-DD, opcjonalnie)"
+        required: false
+        type: string
+      pb95:
+        description: "Reczna cena Pb95 (np. 5.92)"
+        required: false
+        type: string
+      pb98:
+        description: "Reczna cena Pb98 (np. 6.55)"
+        required: false
+        type: string
+      on:
+        description: "Reczna cena ON (np. 6.82)"
+        required: false
+        type: string
+      on_plus:
+        description: "Reczna cena ON+ (opcjonalnie)"
+        required: false
+        type: string
+      source_url:
+        description: "Nadpisanie URL zrodla tylko dla tego uruchomienia"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -28,8 +51,12 @@ jobs:
 
       - name: Run price updater
         env:
-          # Opcjonalnie możesz tu podać własny URL źródła w Settings -> Secrets -> Actions
-          PRICE_SOURCE_URL: ${{ vars.PRICE_SOURCE_URL }}
+          PRICE_SOURCE_URL: ${{ inputs.source_url || vars.PRICE_SOURCE_URL }}
+          MANUAL_DATE: ${{ inputs.date }}
+          MANUAL_PB95: ${{ inputs.pb95 }}
+          MANUAL_PB98: ${{ inputs.pb98 }}
+          MANUAL_ON: ${{ inputs.on }}
+          MANUAL_ON_PLUS: ${{ inputs.on_plus }}
         run: python scripts/update_prices.py
 
       - name: Commit and push if changed
