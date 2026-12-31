@@ -18,7 +18,7 @@ on:
         description: "Reczna cena Pb98 (np. 6.55)"
         required: false
         type: string
-      on:
+      diesel:
         description: "Reczna cena ON (np. 6.82)"
         required: false
         type: string
