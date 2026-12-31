@@ -55,7 +55,7 @@ jobs:
           MANUAL_DATE: ${{ inputs.date }}
           MANUAL_PB95: ${{ inputs.pb95 }}
           MANUAL_PB98: ${{ inputs.pb98 }}
-          MANUAL_ON: ${{ inputs.on }}
+          MANUAL_ON: ${{ inputs.diesel }}
           MANUAL_ON_PLUS: ${{ inputs.on_plus }}
         run: python scripts/update_prices.py
 
