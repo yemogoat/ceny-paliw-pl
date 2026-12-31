@@ -17,6 +17,12 @@
       --accent: #38bdf8;
       --up: #f87171;
       --down: #4ade80;
+
+      /* Kolory zgodne ze screenem referencyjnym */
+      --c-pb95: #2563eb;
+      --c-pb98: #d97706;
+      --c-on: #16a34a;
+      --c-on-plus: #eab308;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,7 +32,7 @@
       color: var(--text);
       padding: 18px;
     }
-    .wrap { max-width: 920px; margin: 0 auto; }
+    .wrap { max-width: 960px; margin: 0 auto; }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 16px; }
     h1 { margin: 0; font-size: 1.4rem; }
     .meta { color: var(--muted); font-size: 0.9rem; }
@@ -42,10 +48,11 @@
     .delta { font-size: 0.85rem; color: var(--muted); }
     .delta.up { color: var(--up); }
     .delta.down { color: var(--down); }
+
     .panel {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 16px;
       padding: 16px;
       margin-bottom: 16px;
     }
@@ -59,8 +66,65 @@
       padding: 8px 12px;
       font-size: 0.92rem;
     }
+    button { cursor: pointer; }
     button.active { border-color: var(--accent); color: var(--accent); }
-    svg.chart { width: 100%; height: 220px; display: block; }
+
+    /* Jasny panel wykresu jak na monitorpaliw.pl */
+    .chart-shell {
+      position: relative;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      padding: 14px 12px 10px;
+      color: #334155;
+      box-shadow: 0 10px 26px rgba(2, 6, 23, 0.25);
+      touch-action: pan-y;
+    }
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 7px; }
+    .legend-line { width: 14px; height: 3px; border-radius: 999px; display: inline-block; }
+
+    svg.chart { width: 100%; height: 290px; display: block; overflow: visible; }
+    .grid-line { stroke: #e2e8f0; stroke-width: 1; }
+    .axis-text { fill: #64748b; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .axis-month { fill: #475569; font-size: 12px; font-weight: 600; }
+    .guide-line { stroke: #64748b; stroke-width: 1.25; stroke-dasharray: 4 4; opacity: 0; pointer-events: none; }
+    .series-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .dot { cursor: pointer; transition: r 0.12s ease; }
+
+    .tooltip {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      z-index: 10;
+      min-width: 210px;
+      max-width: 270px;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 14px 30px rgba(2, 6, 23, 0.45);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      font-size: 0.82rem;
+      line-height: 1.45;
+    }
+    .tooltip.visible { opacity: 1; transform: translateY(0); }
+    .tooltip-date { font-weight: 700; font-size: 0.9rem; margin-bottom: 4px; color: #ffffff; }
+    .tooltip-row { display: flex; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
+    .tooltip-net { margin-top: 4px; color: #94a3b8; font-size: 0.75rem; }
+    .chart-note { margin-top: 8px; color: var(--muted); font-size: 0.8rem; }
+
     .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
     .calc-out { margin-top: 10px; color: var(--accent); font-weight: 600; }
     .links { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9rem; }
@@ -83,15 +147,25 @@
 
     <section class="panel">
       <div class="panel-head">
-        <strong>Historia cen</strong>
+        <strong>Historia cen maksymalnych</strong>
         <div class="controls" id="ranges">
           <button data-days="7" type="button">7 dni</button>
           <button data-days="30" type="button" class="active">30 dni</button>
           <button data-days="0" type="button">Wszystko</button>
         </div>
       </div>
-      <svg class="chart" id="chart" viewBox="0 0 800 220" preserveAspectRatio="none"></svg>
-      <div class="meta" id="chartLegend">Pb95 (niebieski) · Pb98 (fiolet/róż) · ON (zielony)</div>
+
+      <div class="legend-bar" id="legend">
+        <span class="legend-item"><i class="legend-line" style="background:var(--c-pb95)"></i>Pb95 (brutto)</span>
+        <span class="legend-item"><i class="legend-line" style="background:var(--c-pb98)"></i>Pb98 (brutto)</span>
+        <span class="legend-item"><i class="legend-line" style="background:var(--c-on)"></i>ON (brutto)</span>
+      </div>
+
+      <div class="chart-shell" id="chartShell">
+        <div class="tooltip" id="tooltip"></div>
+        <svg class="chart" id="chart" viewBox="0 0 860 290" aria-label="Wykres historii cen paliw"></svg>
+      </div>
+      <div class="chart-note">Najedź kursorem lub przesuń palcem po wykresie, aby podejrzeć ceny i szacunkowe netto dla wybranego dnia.</div>
     </section>
 
     <section class="panel">
@@ -118,17 +192,31 @@
   <script>
     const STORAGE_KEY = "ceny_paliw_cache_v1";
     const FUELS = [
-      { key: "pb95", name: "Pb95", color: "#38bdf8" },
-      { key: "pb98", name: "Pb98", color: "#e879f9" },
-      { key: "on", name: "ON", color: "#4ade80" },
-      { key: "on_plus", name: "ON+", color: "#facc15" }
+      { key: "pb95", name: "Pb95", color: "#2563eb" },
+      { key: "pb98", name: "Pb98", color: "#d97706" },
+      { key: "on", name: "ON", color: "#16a34a" },
+      { key: "on_plus", name: "ON+", color: "#eab308" }
     ];
+    const MONTHS_PL = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 
     let state = null;
     let rangeDays = 30;
+    let activeRows = [];
+    let chartGeom = null;
+    let activeIndex = null;
 
     function fmtPrice(v) {
       return typeof v === "number" ? v.toFixed(2).replace(".", ",") + " zł" : "—";
+    }
+
+    function fmtNum(v) {
+      return typeof v === "number" ? v.toFixed(2).replace(".", ",") : "—";
+    }
+
+    function fmtDatePl(isoDate) {
+      if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || "—";
+      const [y, m, d] = isoDate.split("-").map(Number);
+      return `${d} ${MONTHS_PL[m - 1]} ${y}`;
     }
 
     function renderCards(data) {
@@ -167,46 +255,170 @@
         `Data: ${cur.date || "—"} · Aktualizacja: ${dt} · Źródło: ${data.source || "—"}`;
     }
 
+    function hideHover() {
+      activeIndex = null;
+      const tip = document.getElementById("tooltip");
+      tip.classList.remove("visible");
+      const guide = document.getElementById("guideLine");
+      if (guide) guide.setAttribute("opacity", "0");
+      document.querySelectorAll("#chart .dot").forEach((dot) => {
+        dot.setAttribute("r", "4");
+        dot.setAttribute("stroke-width", "1.5");
+      });
+    }
+
+    function showHoverAt(idx) {
+      if (!chartGeom || !activeRows.length) return;
+      const clamped = Math.max(0, Math.min(activeRows.length - 1, idx));
+      activeIndex = clamped;
+      const row = activeRows[clamped];
+      const { xPos, yPos, padL, width, padT, height } = chartGeom;
+      const xSvg = xPos(clamped);
+
+      const guide = document.getElementById("guideLine");
+      if (guide) {
+        guide.setAttribute("x1", xSvg);
+        guide.setAttribute("x2", xSvg);
+        guide.setAttribute("y1", padT);
+        guide.setAttribute("y2", padT + height);
+        guide.setAttribute("opacity", "1");
+      }
+
+      document.querySelectorAll("#chart .dot").forEach((dot) => {
+        const isCurrent = Number(dot.dataset.idx) === clamped;
+        dot.setAttribute("r", isCurrent ? "6.2" : "4");
+        dot.setAttribute("stroke-width", isCurrent ? "2.6" : "1.5");
+      });
+
+      const shell = document.getElementById("chartShell");
+      const svg = document.getElementById("chart");
+      const tip = document.getElementById("tooltip");
+
+      const svgRect = svg.getBoundingClientRect();
+      const shellRect = shell.getBoundingClientRect();
+      const xPx = (svgRect.left - shellRect.left) + (xSvg / 860) * svgRect.width;
+
+      const fuelRows = FUELS
+        .filter((f) => typeof row[f.key] === "number")
+        .map((f) => `<span style="color:${f.color};font-weight:700">${f.name} ${fmtNum(row[f.key])}</span>`)
+        .join(" · ");
+
+      const netParts = FUELS
+        .filter((f) => typeof row[f.key] === "number")
+        .map((f) => fmtNum(row[f.key] / 1.23))
+        .join(" · ");
+
+      tip.innerHTML = `
+        <div class="tooltip-date">${fmtDatePl(row.date)}</div>
+        <div class="tooltip-row">${fuelRows || "Brak cen"} <span style="color:#cbd5e1">zł/l</span></div>
+        <div class="tooltip-net">szac. netto (VAT 23%): ${netParts || "—"}</div>
+      `;
+      tip.classList.add("visible");
+
+      const tipW = tip.offsetWidth || 220;
+      const maxLeft = shell.clientWidth - tipW - 10;
+      const desiredLeft = xPx + 14;
+      const left = desiredLeft > maxLeft ? Math.max(10, xPx - tipW - 14) : Math.max(10, desiredLeft);
+      tip.style.left = `${left}px`;
+      tip.style.top = `12px`;
+    }
+
     function renderChart(data) {
       const svg = document.getElementById("chart");
-      let rows = (data.history || []).slice();
+      let rows = (data.history || []).slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
       if (rangeDays > 0) rows = rows.slice(-rangeDays);
+      activeRows = rows;
 
-      if (rows.length < 1) {
-        svg.innerHTML = `<text x="400" y="115" fill="#94a3b8" text-anchor="middle">Brak historii</text>`;
+      if (!rows.length) {
+        chartGeom = null;
+        svg.innerHTML = `<text x="430" y="150" fill="#64748b" text-anchor="middle" font-size="14">Brak historii</text>`;
+        hideHover();
         return;
       }
 
       const vals = [];
-      rows.forEach((r) => FUELS.forEach((f) => { if (typeof r[f.key] === "number") vals.push(r[f.key]); }));
-      const minV = Math.min(...vals) - 0.05;
-      const maxV = Math.max(...vals) + 0.05;
+      rows.forEach((r) => FUELS.forEach((f) => {
+        if (typeof r[f.key] === "number") vals.push(r[f.key]);
+      }));
 
-      const padL = 48, padR = 16, padT = 16, padB = 28;
-      const w = 800 - padL - padR;
-      const h = 220 - padT - padB;
+      const rawMin = Math.min(...vals);
+      const rawMax = Math.max(...vals);
+      const step = 0.25;
+      const minV = Math.floor((rawMin - 0.08) / step) * step;
+      const maxV = Math.ceil((rawMax + 0.08) / step) * step;
 
-      const xPos = (i) => rows.length === 1 ? padL + w / 2 : padL + (i / (rows.length - 1)) * w;
-      const yPos = (v) => padT + (1 - (v - minV) / (maxV - minV || 1)) * h;
+      const padL = 52, padR = 18, padT = 20, padB = 34;
+      const width = 860 - padL - padR;
+      const height = 290 - padT - padB;
 
-      let parts = [
-        `<line x1="${padL}" y1="${padT + h}" x2="${800 - padR}" y2="${padT + h}" stroke="#243049" />`,
-        `<text x="8" y="${padT + 8}" fill="#94a3b8" font-size="11">${maxV.toFixed(2)}</text>`,
-        `<text x="8" y="${padT + h}" fill="#94a3b8" font-size="11">${minV.toFixed(2)}</text>`
-      ];
+      const xPos = (i) => rows.length === 1 ? padL + width / 2 : padL + (i / (rows.length - 1)) * width;
+      const yPos = (v) => padT + (1 - (v - minV) / (maxV - minV || 1)) * height;
+      chartGeom = { xPos, yPos, padL, width, padT, height };
 
-      FUELS.forEach((f) => {
-        const pts = rows
-          .map((r, i) => (typeof r[f.key] === "number" ? `${xPos(i)},${yPos(r[f.key])}` : null))
-          .filter(Boolean);
-        if (pts.length > 0) {
-          parts.push(`<polyline fill="none" stroke="${f.color}" stroke-width="3" points="${pts.join(" ")}" />`);
-        }
+      const parts = [`<text x="10" y="14" class="axis-text">zł/l</text>`];
+
+      // Siatka pozioma
+      const ticks = 5;
+      for (let t = 0; t <= ticks; t++) {
+        const val = minV + ((maxV - minV) * t) / ticks;
+        const y = yPos(val);
+        parts.push(`<line x1="${padL}" y1="${y}" x2="${860 - padR}" y2="${y}" class="grid-line" />`);
+        parts.push(`<text x="${padL - 8}" y="${y + 4}" text-anchor="end" class="axis-text">${val.toFixed(2).replace(".", ",")}</text>`);
+      }
+
+      // Etykiety miesięcy na dole
+      const monthPositions = new Map();
+      rows.forEach((r, i) => {
+        if (!r.date || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return;
+        const [, m] = r.date.split("-").map(Number);
+        const label = MONTHS_PL[m - 1];
+        if (!monthPositions.has(label)) monthPositions.set(label, xPos(i));
+      });
+      monthPositions.forEach((x, label) => {
+        parts.push(`<text x="${x}" y="280" text-anchor="middle" class="axis-month">${label}</text>`);
       });
 
-      parts.push(`<text x="${padL}" y="212" fill="#94a3b8" font-size="11">${rows[0].date}</text>`);
-      parts.push(`<text x="${800 - padR}" y="212" fill="#94a3b8" font-size="11" text-anchor="end">${rows[rows.length - 1].date}</text>`);
+      // Pionowa linia kursora
+      parts.push(`<line id="guideLine" class="guide-line" x1="0" y1="${padT}" x2="0" y2="${padT + height}" />`);
+
+      // Serie i kropki
+      FUELS.forEach((f) => {
+        const pts = [];
+        const dots = [];
+        rows.forEach((r, i) => {
+          if (typeof r[f.key] !== "number") return;
+          const cx = xPos(i);
+          const cy = yPos(r[f.key]);
+          pts.push(`${cx},${cy}`);
+          dots.push(
+            `<circle class="dot" data-idx="${i}" cx="${cx}" cy="${cy}" r="4" fill="${f.color}" stroke="#ffffff" stroke-width="1.5" />`
+          );
+        });
+        if (pts.length > 1) {
+          parts.push(`<polyline class="series-line" stroke="${f.color}" points="${pts.join(" ")}" />`);
+        }
+        parts.push(...dots);
+      });
+
       svg.innerHTML = parts.join("");
+      if (activeIndex !== null) showHoverAt(activeIndex);
+    }
+
+    function indexFromClientX(clientX) {
+      if (!chartGeom || !activeRows.length) return 0;
+      const svg = document.getElementById("chart");
+      const rect = svg.getBoundingClientRect();
+      const xSvg = ((clientX - rect.left) / rect.width) * 860;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < activeRows.length; i++) {
+        const dist = Math.abs(chartGeom.xPos(i) - xSvg);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
     }
 
     function renderCalc(data) {
@@ -249,12 +461,23 @@
       }
     }
 
+    const chartShell = document.getElementById("chartShell");
+    chartShell.addEventListener("mousemove", (e) => showHoverAt(indexFromClientX(e.clientX)));
+    chartShell.addEventListener("mouseleave", hideHover);
+    chartShell.addEventListener("touchstart", (e) => {
+      if (e.touches.length) showHoverAt(indexFromClientX(e.touches[0].clientX));
+    }, { passive: true });
+    chartShell.addEventListener("touchmove", (e) => {
+      if (e.touches.length) showHoverAt(indexFromClientX(e.touches[0].clientX));
+    }, { passive: true });
+
     document.getElementById("btnRefresh").addEventListener("click", () => loadData(true));
     document.querySelectorAll("#ranges button").forEach((b) => {
       b.addEventListener("click", () => {
         document.querySelectorAll("#ranges button").forEach((x) => x.classList.remove("active"));
         b.classList.add("active");
         rangeDays = Number(b.dataset.days);
+        hideHover();
         if (state) renderChart(state);
       });
     });
