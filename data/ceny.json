@@ -1,0 +1,20 @@
+{
+  "updated_at": "2026-12-31T14:51:44.149822+00:00",
+  "source": "https://cenycpn.pl/",
+  "current": {
+    "date": "2026-12-31",
+    "pb95": 5.92,
+    "pb98": 6.55,
+    "on": 6.82,
+    "on_plus": null
+  },
+  "history": [
+    {
+      "date": "2026-12-31",
+      "pb95": 5.92,
+      "pb98": 6.55,
+      "on": 6.82,
+      "on_plus": null
+    }
+  ]
+}
