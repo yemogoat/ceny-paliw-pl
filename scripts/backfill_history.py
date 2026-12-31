@@ -1,5 +1,6 @@
 import csv
 import json
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,16 @@ CSV_PATH = DATA_DIR / "log.csv"
 URLS = [
     "https://cenycpn.pl/",
     "https://cenycpn.pl/historia",
+]
+
+EMBEDDED_HISTORY = [
+    {"date": "2026-12-25", "pb95": 5.93, "pb98": 6.57, "on": 6.97, "on_plus": None},
+    {"date": "2026-12-26", "pb95": 5.93, "pb98": 6.57, "on": 6.97, "on_plus": None},
+    {"date": "2026-12-27", "pb95": 5.93, "pb98": 6.57, "on": 6.97, "on_plus": None},
+    {"date": "2026-12-28", "pb95": 5.93, "pb98": 6.57, "on": 6.97, "on_plus": None},
+    {"date": "2026-12-29", "pb95": 5.92, "pb98": 6.55, "on": 6.91, "on_plus": None},
+    {"date": "2026-12-30", "pb95": 5.92, "pb98": 6.55, "on": 6.91, "on_plus": None},
+    {"date": "2026-12-31", "pb95": 5.92, "pb98": 6.55, "on": 6.82, "on_plus": None},
 ]
 
 HEADERS = {
@@ -48,9 +59,13 @@ def extract_cenycpn_cards(html: str) -> list[dict]:
         date = m_date.group(1)
         text = " ".join(link.get_text(" ", strip=True).split())
 
-        pb95 = parse_price(re.search(r"Pb95\s+(\d+[.,]\d{2})", text, re.I).group(1)) if re.search(r"Pb95\s+(\d+[.,]\d{2})", text, re.I) else None
-        on = parse_price(re.search(r"\bON\b\s+(\d+[.,]\d{2})", text).group(1)) if re.search(r"\bON\b\s+(\d+[.,]\d{2})", text) else None
-        pb98 = parse_price(re.search(r"Pb98\s+(\d+[.,]\d{2})", text, re.I).group(1)) if re.search(r"Pb98\s+(\d+[.,]\d{2})", text, re.I) else None
+        m_95 = re.search(r"Pb95\s+(\d+[.,]\d{2})", text, re.I)
+        m_on = re.search(r"\bON\b\s+(\d+[.,]\d{2})", text)
+        m_98 = re.search(r"Pb98\s+(\d+[.,]\d{2})", text, re.I)
+
+        pb95 = parse_price(m_95.group(1)) if m_95 else None
+        on = parse_price(m_on.group(1)) if m_on else None
+        pb98 = parse_price(m_98.group(1)) if m_98 else None
 
         if pb95 is not None and on is not None and pb98 is not None:
             results[date] = {
@@ -74,6 +89,7 @@ def main() -> None:
 
     by_date = {r["date"]: r for r in state.get("history", []) if r.get("date")}
     added = 0
+    fetched_any = False
 
     for url in URLS:
         try:
@@ -85,11 +101,22 @@ def main() -> None:
                 if row["date"] not in by_date:
                     added += 1
                 by_date[row["date"]] = row
+                fetched_any = True
         except Exception as exc:
             print(f"[WARN] {url}: {exc}")
 
+    seed_enabled = (os.environ.get("SEED_EMBEDDED", "1").strip().lower() in ("1", "true", "yes"))
+    if seed_enabled and (not fetched_any or len(by_date) < len(EMBEDDED_HISTORY)):
+        seeded = 0
+        for row in EMBEDDED_HISTORY:
+            if row["date"] not in by_date:
+                by_date[row["date"]] = row
+                seeded += 1
+        print(f"[INFO] Zasiano z EMBEDDED_HISTORY: +{seeded} nowych dni.")
+        added += seeded
+
     if not by_date:
-        print("[WARN] Nie znaleziono kart historii.")
+        print("[WARN] Brak danych do zapisania.")
         return
 
     history = sorted(by_date.values(), key=lambda r: r["date"])[-35:]
