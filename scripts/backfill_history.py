@@ -13,8 +13,8 @@ JSON_PATH = DATA_DIR / "ceny.json"
 CSV_PATH = DATA_DIR / "log.csv"
 
 URLS = [
-    "https://monitorpaliw.pl/",
     "https://cenycpn.pl/",
+    "https://cenycpn.pl/historia",
 ]
 
 HEADERS = {
@@ -27,81 +27,41 @@ HEADERS = {
 }
 
 
-def parse_price(val) -> float | None:
-    if isinstance(val, (int, float)):
-        num = float(val)
-        return round(num, 2) if 3.0 <= num <= 12.0 else None
-    if not val:
+def parse_price(text: str | None) -> float | None:
+    if not text:
         return None
-    m = re.search(r"(\d+[.,]\d{2})", str(val).replace("\xa0", " "))
+    m = re.search(r"(\d+[.,]\d{2})", str(text).replace("\xa0", " "))
     if not m:
         return None
-    num = float(m.group(1).replace(",", "."))
-    return round(num, 2) if 3.0 <= num <= 12.0 else None
+    val = float(m.group(1).replace(",", "."))
+    return round(val, 2) if 3.0 <= val <= 12.0 else None
 
 
-def parse_date(val) -> str | None:
-    if not val:
-        return None
-    s = str(val).strip()
-    m_iso = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", s)
-    if m_iso:
-        return m_iso.group(0)
-    m_pl = re.search(r"\b(\d{2})\.(\d{2})\.(\d{4})\b", s)
-    if m_pl:
-        d, m, y = m_pl.groups()
-        return f"{y}-{m}-{d}"
-    return None
-
-
-def extract_from_tables(soup: BeautifulSoup) -> list[dict]:
-    rows = []
-    for tr in soup.find_all("tr"):
-        cells = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
-        if len(cells) < 4:
-            continue
-        date = next((parse_date(c) for c in cells if parse_date(c)), None)
-        prices = [parse_price(c) for c in cells if parse_price(c) is not None]
-        if date and len(prices) >= 3:
-            rows.append({
-                "date": date,
-                "pb95": prices[0],
-                "pb98": prices[1],
-                "on": prices[2],
-                "on_plus": prices[3] if len(prices) >= 4 else None,
-            })
-    return rows
-
-
-def extract_from_json_blobs(html: str) -> list[dict]:
+def extract_cenycpn_cards(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
-    candidates = [s.string or s.get_text() or "" for s in soup.find_all("script")]
-    candidates.append(html)
+    results: dict[str, dict] = {}
 
-    found = []
-    # Szukamy obiektów/krotek z datą i cenami paliw w osadzonych strukturach
-    pattern = re.compile(
-        r'"date"\s*:\s*"(\d{4}-\d{2}-\d{2})"[^}]{0,250}?'
-        r'"pb95"\s*:\s*([0-9.]+|null)[^}]{0,120}?'
-        r'"pb98"\s*:\s*([0-9.]+|null)[^}]{0,120}?'
-        r'"on"\s*:\s*([0-9.]+|null)',
-        re.IGNORECASE | re.DOTALL,
-    )
-    for blob in candidates:
-        if "pb95" not in blob.lower():
+    for link in soup.find_all("a", href=True):
+        m_date = re.search(r"/ceny-paliw/(\d{4}-\d{2}-\d{2})", link["href"])
+        if not m_date:
             continue
-        for m in pattern.finditer(blob):
-            d, p95, p98, on = m.groups()
-            prices = [parse_price(p95), parse_price(p98), parse_price(on)]
-            if all(p is not None for p in prices):
-                found.append({
-                    "date": d,
-                    "pb95": prices[0],
-                    "pb98": prices[1],
-                    "on": prices[2],
-                    "on_plus": None,
-                })
-    return found
+        date = m_date.group(1)
+        text = " ".join(link.get_text(" ", strip=True).split())
+
+        pb95 = parse_price(re.search(r"Pb95\s+(\d+[.,]\d{2})", text, re.I).group(1)) if re.search(r"Pb95\s+(\d+[.,]\d{2})", text, re.I) else None
+        on = parse_price(re.search(r"\bON\b\s+(\d+[.,]\d{2})", text).group(1)) if re.search(r"\bON\b\s+(\d+[.,]\d{2})", text) else None
+        pb98 = parse_price(re.search(r"Pb98\s+(\d+[.,]\d{2})", text, re.I).group(1)) if re.search(r"Pb98\s+(\d+[.,]\d{2})", text, re.I) else None
+
+        if pb95 is not None and on is not None and pb98 is not None:
+            results[date] = {
+                "date": date,
+                "pb95": pb95,
+                "pb98": pb98,
+                "on": on,
+                "on_plus": None,
+            }
+
+    return [results[d] for d in sorted(results)]
 
 
 def main() -> None:
@@ -109,7 +69,7 @@ def main() -> None:
     state = (
         json.loads(JSON_PATH.read_text(encoding="utf-8"))
         if JSON_PATH.exists()
-        else {"updated_at": None, "source": "backfill", "current": None, "history": []}
+        else {"updated_at": None, "source": "https://cenycpn.pl/", "current": None, "history": []}
     )
 
     by_date = {r["date"]: r for r in state.get("history", []) if r.get("date")}
@@ -119,26 +79,17 @@ def main() -> None:
         try:
             resp = requests.get(url, timeout=20, headers=HEADERS)
             resp.raise_for_status()
-            soup = BeautifulSoup(resp.text, "html.parser")
-            rows = extract_from_tables(soup)
-            if not rows:
-                rows = extract_from_json_blobs(resp.text)
-
-            print(
-                f"[INFO] {url}: status={resp.status_code}, len={len(resp.text)}, "
-                f"tables={len(soup.find_all('table'))}, rows={len(rows)}"
-            )
+            rows = extract_cenycpn_cards(resp.text)
+            print(f"[INFO] {url}: status={resp.status_code}, cards={len(rows)}")
             for row in rows:
                 if row["date"] not in by_date:
-                    by_date[row["date"]] = row
                     added += 1
-            if rows:
-                break
+                by_date[row["date"]] = row
         except Exception as exc:
             print(f"[WARN] {url}: {exc}")
 
-    if added == 0:
-        print("[WARN] Brak nowych wierszy historycznych — źródło prawdopodobnie ładuje je przez XHR/API lub inny selektor.")
+    if not by_date:
+        print("[WARN] Nie znaleziono kart historii.")
         return
 
     history = sorted(by_date.values(), key=lambda r: r["date"])[-35:]
@@ -153,7 +104,7 @@ def main() -> None:
         for r in history:
             w.writerow([r["date"], r["pb95"], r["pb98"], r["on"], r.get("on_plus", "")])
 
-    print(f"[OK] Dopisano {added} nowych dni. Łącznie w historii: {len(history)}.")
+    print(f"[OK] Dodano {added} nowych dni. Łącznie w historii: {len(history)}.")
 
 
 if __name__ == "__main__":
