@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-31T15:40:29.887095+00:00",
-  "source": "https://cenycpn.pl/",
+  "updated_at": "2027-01-01T05:59:38.890321+00:00",
+  "source": "https://monitorpaliw.pl/",
   "current": {
-    "date": "2026-12-31",
-    "pb95": 5.92,
-    "pb98": 6.55,
-    "on": 6.82,
+    "date": "2027-01-01",
+    "pb95": 5.96,
+    "pb98": 6.59,
+    "on": 6.85,
     "on_plus": null
   },
   "history": [
@@ -252,6 +252,13 @@
       "pb95": 5.92,
       "pb98": 6.55,
       "on": 6.82,
+      "on_plus": null
+    },
+    {
+      "date": "2027-01-01",
+      "pb95": 5.96,
+      "pb98": 6.59,
+      "on": 6.85,
       "on_plus": null
     }
   ]
